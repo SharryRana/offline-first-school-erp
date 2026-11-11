@@ -1,0 +1,26 @@
+# Node
+node_modules/
+dist/
+coverage/
+*.log
+
+# Go
+bin/
+*.test
+*.out
+
+# Env
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data
+.tmp/

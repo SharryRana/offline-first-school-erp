@@ -1,0 +1,495 @@
+openapi: 3.0.3
+info:
+  title: School ERP API
+  version: 0.1.0
+  description: Phase 0 foundation API contract.
+servers:
+  - url: http://localhost:8080
+paths:
+  /health:
+    get:
+      summary: Service health check
+      responses:
+        '200':
+          description: Service and dependencies are healthy
+        '503':
+          description: One or more dependencies unavailable
+  /api/v1/health:
+    get:
+      summary: Versioned service health check
+      responses:
+        '200':
+          description: Service and dependencies are healthy
+        '503':
+          description: One or more dependencies unavailable
+  /api/v1/setup/first-admin:
+    post:
+      summary: Bootstrap first tenant, campus, and owner user
+      responses:
+        '200':
+          description: First admin setup successful
+        '409':
+          description: First admin already exists
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate user and create session token
+      responses:
+        '200':
+          description: Login successful
+        '401':
+          description: Invalid credentials
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke current session
+      responses:
+        '200':
+          description: Logout successful
+        '401':
+          description: Missing or invalid token
+  /api/v1/auth/logout-all:
+    post:
+      summary: Revoke all sessions for current user
+      responses:
+        '200':
+          description: All sessions revoked
+        '401':
+          description: Missing or invalid token
+  /api/v1/auth/me:
+    get:
+      summary: Get current authenticated user profile and permissions
+      responses:
+        '200':
+          description: Current user information
+        '401':
+          description: Missing or invalid token
+  /api/v1/users:
+    get:
+      summary: List users in current tenant (requires users.view)
+      responses:
+        '200':
+          description: Tenant-scoped user list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+  /api/v1/permissions:
+    get:
+      summary: List permission catalog (requires permissions.view)
+      responses:
+        '200':
+          description: Permission catalog
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+  /api/v1/roles:
+    get:
+      summary: List roles in current tenant (requires roles.view)
+      responses:
+        '200':
+          description: Tenant-scoped role list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+    post:
+      summary: Create role in current tenant (requires roles.manage)
+      responses:
+        '201':
+          description: Role created
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '409':
+          description: Role code conflict
+  /api/v1/roles/{role_id}/permissions:
+    get:
+      summary: List permissions assigned to a role in current tenant (requires roles.view)
+      responses:
+        '200':
+          description: Role permission list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Role not found in tenant scope
+  /api/v1/users/{user_id}/roles:
+    get:
+      summary: List roles assigned to a user in current tenant (requires roles.view)
+      responses:
+        '200':
+          description: User role list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: User not found in tenant scope
+    post:
+      summary: Replace roles assigned to a user in current tenant (requires roles.manage)
+      responses:
+        '200':
+          description: User roles updated
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: User not found in tenant scope
+  /api/v1/campuses:
+    get:
+      summary: List campuses in current tenant (requires campuses.view)
+      responses:
+        '200':
+          description: Tenant-scoped campus list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+    post:
+      summary: Create campus in current tenant (requires campuses.manage)
+      responses:
+        '201':
+          description: Campus created
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '409':
+          description: Campus code conflict
+  /api/v1/campuses/{campus_id}:
+    get:
+      summary: Get campus detail in current tenant (requires campuses.view)
+      responses:
+        '200':
+          description: Campus detail
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Campus not found in tenant scope
+    patch:
+      summary: Update campus in current tenant (requires campuses.manage)
+      responses:
+        '200':
+          description: Campus updated
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Campus not found in tenant scope
+  /api/v1/academic-years:
+    get:
+      summary: List academic years in current tenant (requires campuses.view)
+      responses:
+        '200':
+          description: Academic year list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+    post:
+      summary: Create academic year in current tenant (requires campuses.manage)
+      responses:
+        '201':
+          description: Academic year created
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Campus not found in tenant scope
+  /api/v1/sessions:
+    get:
+      summary: List sessions in current tenant (requires sessions.view)
+      responses:
+        '200':
+          description: Session list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+  /api/v1/sessions/{session_id}/revoke:
+    post:
+      summary: Revoke tenant session by ID (requires sessions.revoke)
+      responses:
+        '200':
+          description: Session revoked
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Session not found in tenant scope
+  /api/v1/sync/outbox/push:
+    post:
+      summary: Push desktop outbox events to tenant sync pipeline (requires sync.push)
+      responses:
+        '200':
+          description: Push accepted with accepted, duplicate, and rejected event IDs
+        '400':
+          description: Validation or sync push failure
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+  /api/v1/sync/changes/pull:
+    get:
+      summary: Pull incremental sync change feed by stream/cursor (requires sync.pull)
+      responses:
+        '200':
+          description: Change feed slice and next cursor
+        '400':
+          description: Invalid stream/cursor/limit query
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+  /api/v1/sync/conflicts:
+    get:
+      summary: List tenant synchronization conflicts (requires sync.conflicts.view)
+      responses:
+        '200':
+          description: Conflict list
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+  /api/v1/sync/conflicts/{conflict_id}/resolve:
+    post:
+      summary: Resolve a tenant synchronization conflict (requires sync.conflicts.manage)
+      responses:
+        '200':
+          description: Conflict resolved
+        '400':
+          description: Validation or resolve failure
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Conflict not found in tenant scope
+  /api/v1/academic-terms:
+    get:
+      summary: List academic terms (requires academics.terms.view)
+      responses:
+        '200':
+          description: Academic terms list
+    post:
+      summary: Create academic term (requires academics.terms.manage)
+      responses:
+        '201':
+          description: Academic term created
+  /api/v1/academic-terms/{term_id}:
+    get:
+      summary: Get academic term detail (requires academics.terms.view)
+      responses:
+        '200':
+          description: Academic term detail
+    patch:
+      summary: Update academic term (requires academics.terms.manage)
+      responses:
+        '200':
+          description: Academic term updated
+    delete:
+      summary: Delete academic term (requires academics.terms.manage)
+      responses:
+        '200':
+          description: Academic term deleted
+  /api/v1/classes:
+    get:
+      summary: List classes (requires academics.classes.view)
+      responses:
+        '200':
+          description: Classes list
+    post:
+      summary: Create class (requires academics.classes.manage)
+      responses:
+        '201':
+          description: Class created
+  /api/v1/classes/{class_id}:
+    get:
+      summary: Get class detail (requires academics.classes.view)
+      responses:
+        '200':
+          description: Class detail
+    patch:
+      summary: Update class (requires academics.classes.manage)
+      responses:
+        '200':
+          description: Class updated
+    delete:
+      summary: Delete class (requires academics.classes.manage)
+      responses:
+        '200':
+          description: Class deleted
+  /api/v1/classes/{class_id}/sections:
+    get:
+      summary: List class sections (requires academics.classes.view)
+      responses:
+        '200':
+          description: Section list
+    post:
+      summary: Create class section (requires academics.classes.manage)
+      responses:
+        '201':
+          description: Section created
+  /api/v1/sections/{section_id}:
+    patch:
+      summary: Update section (requires academics.classes.manage)
+      responses:
+        '200':
+          description: Section updated
+    delete:
+      summary: Delete section (requires academics.classes.manage)
+      responses:
+        '200':
+          description: Section deleted
+  /api/v1/subjects:
+    get:
+      summary: List subjects (requires academics.subjects.view)
+      responses:
+        '200':
+          description: Subject list
+    post:
+      summary: Create subject (requires academics.subjects.manage)
+      responses:
+        '201':
+          description: Subject created
+  /api/v1/subjects/{subject_id}:
+    get:
+      summary: Get subject detail (requires academics.subjects.view)
+      responses:
+        '200':
+          description: Subject detail
+    patch:
+      summary: Update subject (requires academics.subjects.manage)
+      responses:
+        '200':
+          description: Subject updated
+    delete:
+      summary: Delete subject (requires academics.subjects.manage)
+      responses:
+        '200':
+          description: Subject deleted
+  /api/v1/classes/{class_id}/subjects:
+    get:
+      summary: List class subject mapping (requires academics.subjects.view)
+      responses:
+        '200':
+          description: Class subject mapping list
+    post:
+      summary: Replace class subject mapping (requires academics.subjects.manage)
+      responses:
+        '200':
+          description: Class subject mapping updated
+  /api/v1/teacher-assignments:
+    get:
+      summary: List teacher assignments (requires academics.teachers.view)
+      responses:
+        '200':
+          description: Teacher assignment list
+    post:
+      summary: Create teacher assignment (requires academics.teachers.manage)
+      responses:
+        '201':
+          description: Teacher assignment created
+  /api/v1/teacher-assignments/{assignment_id}:
+    delete:
+      summary: Delete teacher assignment (requires academics.teachers.manage)
+      responses:
+        '200':
+          description: Teacher assignment deleted
+  /api/v1/rooms:
+    get:
+      summary: List rooms (requires academics.rooms.view)
+      responses:
+        '200':
+          description: Rooms list
+    post:
+      summary: Create room (requires academics.rooms.manage)
+      responses:
+        '201':
+          description: Room created
+  /api/v1/rooms/{room_id}:
+    patch:
+      summary: Update room (requires academics.rooms.manage)
+      responses:
+        '200':
+          description: Room updated
+    delete:
+      summary: Delete room (requires academics.rooms.manage)
+      responses:
+        '200':
+          description: Room deleted
+  /api/v1/period-settings:
+    get:
+      summary: List period settings (requires academics.periods.view)
+      responses:
+        '200':
+          description: Period settings list
+    post:
+      summary: Create period setting (requires academics.periods.manage)
+      responses:
+        '201':
+          description: Period setting created
+  /api/v1/period-settings/{period_id}:
+    patch:
+      summary: Update period setting (requires academics.periods.manage)
+      responses:
+        '200':
+          description: Period setting updated
+    delete:
+      summary: Delete period setting (requires academics.periods.manage)
+      responses:
+        '200':
+          description: Period setting deleted
+  /api/v1/academic-calendar:
+    get:
+      summary: List academic calendar events (requires academics.calendar.view)
+      responses:
+        '200':
+          description: Academic calendar list
+    post:
+      summary: Create academic calendar event (requires academics.calendar.manage)
+      responses:
+        '201':
+          description: Academic calendar event created
+  /api/v1/academic-calendar/{event_id}:
+    patch:
+      summary: Update academic calendar event (requires academics.calendar.manage)
+      responses:
+        '200':
+          description: Academic calendar event updated
+    delete:
+      summary: Delete academic calendar event (requires academics.calendar.manage)
+      responses:
+        '200':
+          description: Academic calendar event deleted
+    post:
+      summary: Replace permissions for a role in current tenant (requires roles.manage)
+      responses:
+        '200':
+          description: Role permissions updated
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: Missing required permission
+        '404':
+          description: Role not found in tenant scope

@@ -1,0 +1,36 @@
+# Phase 1 Implementation Checklist
+
+- [x] DB migration for tenancy/auth/rbac entities
+- [x] permissions seed data
+- [x] first-admin bootstrap endpoint
+- [x] login endpoint
+- [x] logout endpoint
+- [x] logout-all endpoint
+- [x] auth middleware with session token validation
+- [x] auth context extraction (tenant_id, user_id)
+- [x] permission middleware
+- [x] users list endpoint (tenant scoped)
+- [x] permissions list endpoint
+- [x] roles list endpoint (tenant scoped)
+- [x] roles create endpoint
+- [x] role-permission list endpoint
+- [x] role-permission assignment endpoint
+- [x] user-role list endpoint
+- [x] user-role assignment endpoint
+- [x] campuses list endpoint
+- [x] campuses detail endpoint
+- [x] campuses create endpoint
+- [x] campuses update endpoint
+- [x] sessions list endpoint
+- [x] session revoke endpoint
+- [x] academic years list endpoint
+- [x] academic years create endpoint
+- [x] first-admin idempotency validation
+- [x] tenant isolation tests
+- [x] unauthorized access tests
+- [x] session revocation tests
+- [x] campus scope tests
+- [x] role/permission scope tests
+- [x] user-role assignment tests
+- [x] API documentation update
+- [x] PROJECT_STATUS update

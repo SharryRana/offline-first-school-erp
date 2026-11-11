@@ -1,0 +1,16 @@
+{
+  "name": "school-erp",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run -w apps/desktop build && npm run -w apps/admin-web build && npm run -w apps/platform-admin build",
+    "dev": "npm run -w apps/desktop dev",
+    "lint": "npm run -w apps/desktop lint && npm run -w apps/admin-web lint && npm run -w apps/platform-admin lint",
+    "test": "npm run -w apps/desktop test && npm run -w apps/admin-web test && npm run -w apps/platform-admin test",
+    "typecheck": "npm run -w apps/desktop typecheck && npm run -w apps/admin-web typecheck && npm run -w apps/platform-admin typecheck"
+  }
+}
