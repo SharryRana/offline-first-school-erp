@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 )
 
@@ -50,7 +52,13 @@ func postgresURL() string {
 	pass := getOrDefault("POSTGRES_PASSWORD", "school_erp")
 	ssl := getOrDefault("POSTGRES_SSLMODE", "disable")
 
-	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s", user, pass, host, port, db, ssl)
+	return (&url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(user, pass),
+		Host:     net.JoinHostPort(host, port),
+		Path:     "/" + db,
+		RawQuery: url.Values{"sslmode": {ssl}}.Encode(),
+	}).String()
 }
 
 func getOrDefault(key string, fallback string) string {
