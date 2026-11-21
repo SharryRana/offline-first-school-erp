@@ -75,7 +75,11 @@ func NewService(db *pgxpool.Pool) *Service {
 }
 
 func (s *Service) PushOutbox(ctx context.Context, tenantID string, userID string, input PushOutboxInput) (PushOutboxResult, error) {
-	result := PushOutboxResult{}
+	result := PushOutboxResult{
+		AcceptedEventIDs:  []string{},
+		DuplicateEventIDs: []string{},
+		RejectedEventIDs:  []string{},
+	}
 
 	for _, event := range input.Events {
 		eventUUID, err := uuid.Parse(event.EventID)
