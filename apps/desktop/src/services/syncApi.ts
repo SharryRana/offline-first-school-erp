@@ -14,7 +14,12 @@ async function request<T>(baseUrl: string, path: string, init: RequestInit, acce
   }
 
   const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
-  const payload = (await res.json()) as Envelope<T>;
+  let payload: Envelope<T>;
+  try {
+    payload = (await res.json()) as Envelope<T>;
+  } catch {
+    throw new Error(`Sync API returned an invalid JSON response (HTTP ${res.status})`);
+  }
 
   if (!res.ok || !payload.success) {
     throw new Error(payload.error?.message ?? "Sync API request failed");
