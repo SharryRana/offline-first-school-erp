@@ -41,3 +41,10 @@
 ## Conflict Model (Target)
 - Conflict table stores local version, server version, field diffs, and resolver metadata.
 - High-risk modules (fees, payroll, accounting, results publish) require explicit/manual resolution.
+
+## Desktop pull inbox
+- The desktop saves pulled events in a local SQLite inbox before persisting the stream checkpoint.
+- Saving a batch is idempotent by stream and event ID. A failed save keeps the previous checkpoint so the batch can be retried.
+- Inbox entries are not yet applied to local student or other entity tables. Conflict and application rules are future work.
+- Earlier checkpoints may already have skipped events; this change cannot recover those automatically.
+- The server's timestamp-based cursor can repeat or stall when many feed events share a second; it is not yet a production-safe pagination cursor.

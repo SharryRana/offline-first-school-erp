@@ -1,17 +1,21 @@
 import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 
-import type { LocalStudent, OutboxEvent, SyncCheckpoint, SyncConflict } from "../domain/offline";
+import type { LocalStudent, OutboxEvent, SyncChangeItem, SyncCheckpoint, SyncConflict, SyncPullResult } from "../domain/offline";
 
 const SQLITE_BLOB_KEY = "desktop.phase2.sqlite";
 
-type SQLiteDatabase = {
-  exec: (sql: string) => Array<{ columns: string[]; values: Array<Array<string | number | null>> }>;
-  run: (sql: string, params?: Array<string | number | null>) => void;
-  export: () => Uint8Array;
-};
+type SQLiteDatabase = initSqlJs.Database;
 
 let dbPromise: Promise<SQLiteDatabase> | null = null;
+let sqlPromise: ReturnType<typeof initSqlJs> | null = null;
+
+function getSQL(): ReturnType<typeof initSqlJs> {
+  if (!sqlPromise) {
+    sqlPromise = initSqlJs({ locateFile: () => wasmUrl });
+  }
+  return sqlPromise;
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -35,10 +39,14 @@ function loadPersistedDatabase(): Uint8Array | null {
   }
 
   try {
-    const parsed = JSON.parse(raw) as number[];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0 ||
+        !parsed.every((value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 255)) {
+      throw new Error("Invalid database bytes");
+    }
     return new Uint8Array(parsed);
   } catch {
-    return null;
+    throw new Error("The saved local database is invalid and cannot be loaded.");
   }
 }
 
@@ -54,9 +62,7 @@ function persistDatabase(db: SQLiteDatabase): void {
 async function getDatabase(): Promise<SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
-      const SQL = await initSqlJs({
-        locateFile: () => wasmUrl,
-      });
+      const SQL = await getSQL();
 
       const persisted = loadPersistedDatabase();
       const db = persisted ? new SQL.Database(persisted) : new SQL.Database();
@@ -92,6 +98,17 @@ async function getDatabase(): Promise<SQLiteDatabase> {
           updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS sync_inbox (
+          stream TEXT NOT NULL,
+          event_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          operation TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (stream, event_id)
+        );
+
         CREATE TABLE IF NOT EXISTS sync_conflicts (
           conflict_id TEXT PRIMARY KEY,
           entity_type TEXT NOT NULL,
@@ -105,8 +122,8 @@ async function getDatabase(): Promise<SQLiteDatabase> {
         );
       `);
 
-      persistDatabase(db as unknown as SQLiteDatabase);
-      return db as unknown as SQLiteDatabase;
+      persistDatabase(db);
+      return db;
     })();
   }
 
@@ -116,7 +133,7 @@ async function getDatabase(): Promise<SQLiteDatabase> {
 function queryRows<T>(
   db: SQLiteDatabase,
   sql: string,
-  mapper: (record: Record<string, string | number | null>) => T,
+  mapper: (record: Record<string, initSqlJs.SqlValue>) => T,
 ): T[] {
   const result = db.exec(sql);
   if (result.length === 0) {
@@ -125,7 +142,7 @@ function queryRows<T>(
 
   const { columns, values } = result[0];
   return values.map((row) => {
-    const record: Record<string, string | number | null> = {};
+    const record: Record<string, initSqlJs.SqlValue> = {};
     for (let i = 0; i < columns.length; i += 1) {
       record[columns[i]] = row[i];
     }
@@ -275,19 +292,71 @@ export async function enqueueOutboxEvent(input: {
   return event;
 }
 
-export async function markCheckpoint(stream: string, cursor: string): Promise<void> {
+export async function savePulledChanges(result: SyncPullResult): Promise<void> {
+  if (typeof localStorage === "undefined") {
+    throw new Error("Local storage is unavailable; pulled changes cannot be saved.");
+  }
+  if (!result.stream || typeof result.cursor !== "string" || !Array.isArray(result.changes)) {
+    throw new Error("Invalid sync pull response.");
+  }
+
   const db = await getDatabase();
-  db.run(
-    `
+  for (const change of result.changes) {
+    if (change.stream !== result.stream || !change.event_id || !change.entity_type || !change.entity_id ||
+        !change.operation || !change.created_at || !change.payload || typeof change.payload !== "object" ||
+        Array.isArray(change.payload)) {
+      throw new Error("Invalid sync change.");
+    }
+    db.run(
+      `INSERT INTO sync_inbox (stream, event_id, entity_type, entity_id, operation, payload, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(stream, event_id) DO NOTHING`,
+      [change.stream, change.event_id, change.entity_type, change.entity_id, change.operation,
+        JSON.stringify(change.payload), change.created_at],
+    );
+  }
+  persistDatabase(db);
+
+  const escapedStream = result.stream.split("'").join("''");
+  const previous = queryRows(
+    db,
+    `SELECT cursor, updated_at FROM sync_checkpoints WHERE stream = '${escapedStream}' LIMIT 1`,
+    (row) => ({ cursor: String(row.cursor), updated_at: String(row.updated_at) }),
+  )[0];
+  try {
+    db.run(
+      `
       INSERT INTO sync_checkpoints (stream, cursor, updated_at)
       VALUES (?, ?, ?)
       ON CONFLICT(stream) DO UPDATE SET
         cursor = excluded.cursor,
         updated_at = excluded.updated_at
-    `,
-    [stream, cursor, nowIso()],
-  );
-  persistDatabase(db);
+      `,
+      [result.stream, result.cursor, nowIso()],
+    );
+    persistDatabase(db);
+  } catch (error) {
+    if (previous) {
+      db.run("UPDATE sync_checkpoints SET cursor = ?, updated_at = ? WHERE stream = ?",
+        [previous.cursor, previous.updated_at, result.stream]);
+    } else {
+      db.run("DELETE FROM sync_checkpoints WHERE stream = ?", [result.stream]);
+    }
+    throw error;
+  }
+}
+
+export async function listPulledChanges(): Promise<SyncChangeItem[]> {
+  const db = await getDatabase();
+  return queryRows(db, "SELECT stream, event_id, entity_type, entity_id, operation, payload, created_at FROM sync_inbox ORDER BY created_at, event_id", (row) => ({
+    stream: String(row.stream),
+    event_id: String(row.event_id),
+    entity_type: String(row.entity_type),
+    entity_id: String(row.entity_id),
+    operation: String(row.operation),
+    payload: JSON.parse(String(row.payload)) as Record<string, unknown>,
+    created_at: String(row.created_at),
+  }));
 }
 
 export async function getCheckpointCursor(stream: string): Promise<string> {
@@ -299,26 +368,12 @@ export async function getCheckpointCursor(stream: string): Promise<string> {
   return rows[0]?.cursor ?? "";
 }
 
-export async function replaceOutboxEvents(events: OutboxEvent[]): Promise<void> {
+export async function updateOutboxEvents(events: OutboxEvent[]): Promise<void> {
   const db = await getDatabase();
-  db.run("DELETE FROM outbox_events");
   for (const event of events) {
     db.run(
-      "INSERT INTO outbox_events (event_id, entity_type, entity_id, operation, base_version, new_version, payload, created_at, attempts, status, last_error, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        event.event_id,
-        event.entity_type,
-        event.entity_id,
-        event.operation,
-        event.base_version,
-        event.new_version,
-        JSON.stringify(event.payload),
-        event.created_at,
-        event.attempts,
-        event.status,
-        event.last_error,
-        event.synced_at,
-      ],
+      "UPDATE outbox_events SET attempts = ?, status = ?, last_error = ?, synced_at = ? WHERE event_id = ?",
+      [event.attempts, event.status, event.last_error, event.synced_at, event.event_id],
     );
   }
   persistDatabase(db);
@@ -366,6 +421,7 @@ export async function clearOfflineStore(): Promise<void> {
   db.run("DELETE FROM local_students");
   db.run("DELETE FROM outbox_events");
   db.run("DELETE FROM sync_checkpoints");
+  db.run("DELETE FROM sync_inbox");
   db.run("DELETE FROM sync_conflicts");
   persistDatabase(db);
 }

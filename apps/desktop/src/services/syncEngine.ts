@@ -1,5 +1,5 @@
-import type { OutboxEvent, SyncRunResult } from "../domain/offline";
-import { getCheckpointCursor, listOutboxEvents, markCheckpoint, replaceOutboxEvents, upsertConflicts } from "./offlineStore";
+import type { SyncRunResult } from "../domain/offline";
+import { getCheckpointCursor, listOutboxEvents, savePulledChanges, updateOutboxEvents, upsertConflicts } from "./offlineStore";
 import { listConflicts, pullChanges, pushOutboxEvents } from "./syncApi";
 
 function nowIso(): string {
@@ -21,17 +21,6 @@ export async function runSyncCycle(mode: string, apiBaseUrl: string, accessToken
     };
   }
 
-  if (pending.length === 0) {
-    return {
-      processed: 0,
-      succeeded: 0,
-      failed: 0,
-      blocked: false,
-      message: "No outbox events pending.",
-      completed_at: nowIso(),
-    };
-  }
-
   if (mode === "standalone") {
     const blocked = pending.map((event) => ({
       ...event,
@@ -40,8 +29,7 @@ export async function runSyncCycle(mode: string, apiBaseUrl: string, accessToken
       last_error: "Standalone mode: upstream sync target unavailable.",
     }));
 
-    const merged = mergeEvents(events, blocked);
-    await replaceOutboxEvents(merged);
+    await updateOutboxEvents(blocked);
 
     return {
       processed: blocked.length,
@@ -60,7 +48,9 @@ export async function runSyncCycle(mode: string, apiBaseUrl: string, accessToken
       status: "failed" as const,
       last_error: "Missing access token for sync endpoint authentication.",
     }));
-    await replaceOutboxEvents(mergeEvents(events, failed));
+    if (failed.length > 0) {
+      await updateOutboxEvents(failed);
+    }
     return {
       processed: failed.length,
       succeeded: 0,
@@ -71,89 +61,97 @@ export async function runSyncCycle(mode: string, apiBaseUrl: string, accessToken
     };
   }
 
-  try {
-    const pushResult = await pushOutboxEvents(
-      apiBaseUrl,
-      {
-        device_id: `desktop-${mode}`,
-        events: pending,
-      },
-      accessToken,
-    );
+  let succeeded = 0;
+  let failedCount = 0;
+  if (pending.length > 0) {
+    try {
+      const pushResult = await pushOutboxEvents(
+        apiBaseUrl,
+        {
+          device_id: `desktop-${mode}`,
+          events: pending,
+        },
+        accessToken,
+      );
 
-    const updated = events.map((event) => {
-      if (pushResult.accepted_event_ids.includes(event.event_id) || pushResult.duplicate_event_ids.includes(event.event_id)) {
-        return {
-          ...event,
-          attempts: event.attempts + 1,
-          status: "synced" as const,
-          last_error: "",
-          synced_at: nowIso(),
-        };
-      }
+      const updated = pending.map((event) => {
+        if (pushResult.accepted_event_ids.includes(event.event_id) || pushResult.duplicate_event_ids.includes(event.event_id)) {
+          return {
+            ...event,
+            attempts: event.attempts + 1,
+            status: "synced" as const,
+            last_error: "",
+            synced_at: nowIso(),
+          };
+        }
 
-      if (pushResult.rejected_event_ids.includes(event.event_id)) {
+        if (pushResult.rejected_event_ids.includes(event.event_id)) {
+          return {
+            ...event,
+            attempts: event.attempts + 1,
+            status: "failed" as const,
+            last_error: "Event rejected by sync push endpoint.",
+          };
+        }
+
         return {
           ...event,
           attempts: event.attempts + 1,
           status: "failed" as const,
-          last_error: "Event rejected by sync push endpoint.",
+          last_error: "Event was not acknowledged by the sync push endpoint.",
         };
-      }
+      });
 
-      return event;
-    });
+      await updateOutboxEvents(updated);
+      succeeded = updated.filter((event) => event.status === "synced").length;
+      failedCount = updated.filter((event) => event.status === "failed").length;
+    } catch (error) {
+      const failed = pending.map((event) => ({
+        ...event,
+        attempts: event.attempts + 1,
+        status: "failed" as const,
+        last_error: error instanceof Error ? error.message : "sync request failed",
+      }));
 
-    await replaceOutboxEvents(updated);
+      await updateOutboxEvents(failed);
+      return {
+        processed: pending.length,
+        succeeded: 0,
+        failed: pending.length,
+        blocked: false,
+        message: error instanceof Error ? error.message : "Sync push failed",
+        completed_at: nowIso(),
+      };
+    }
+  }
 
+  try {
     const cursor = await getCheckpointCursor("entity_changes");
     const pullResult = await pullChanges(apiBaseUrl, "entity_changes", cursor, 100, accessToken);
-    await markCheckpoint(pullResult.stream, pullResult.cursor);
+    if (pullResult.stream !== "entity_changes") {
+      throw new Error("Sync API returned an unexpected stream.");
+    }
+    await savePulledChanges(pullResult);
 
     const conflicts = await listConflicts(apiBaseUrl, accessToken);
     await upsertConflicts(conflicts);
 
     return {
       processed: pending.length,
-      succeeded: pushResult.accepted_event_ids.length + pushResult.duplicate_event_ids.length,
-      failed: pushResult.rejected_event_ids.length,
+      succeeded,
+      failed: failedCount,
       blocked: false,
-      message: `Sync completed. Pulled ${pullResult.changes.length} change(s) from stream.`,
+      message: `Sync completed. Saved ${pullResult.changes.length} change(s) to the local inbox.`,
       completed_at: nowIso(),
     };
   } catch (error) {
-    const failed = pending.map((event) => ({
-      ...event,
-      attempts: event.attempts + 1,
-      status: "failed" as const,
-      last_error: error instanceof Error ? error.message : "sync request failed",
-    }));
-
-    await replaceOutboxEvents(mergeEvents(events, failed));
-
     return {
       processed: pending.length,
-      succeeded: 0,
-      failed: pending.length,
+      succeeded,
+      failed: failedCount,
       blocked: false,
-      message: error instanceof Error ? error.message : "Sync failed",
+      message: error instanceof Error ? `Sync pull failed: ${error.message}` : "Sync pull failed",
       completed_at: nowIso(),
     };
   }
-}
-
-function mergeEvents(existing: OutboxEvent[], updates: OutboxEvent[]): OutboxEvent[] {
-  const map = new Map<string, OutboxEvent>();
-
-  for (const event of existing) {
-    map.set(event.event_id, event);
-  }
-
-  for (const update of updates) {
-    map.set(update.event_id, update);
-  }
-
-  return Array.from(map.values()).sort((a, b) => {
-    return a.created_at < b.created_at ? 1 : -1;
-  });
 }
